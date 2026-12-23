@@ -1,5 +1,5 @@
 pkgname=kvmd-updater-thirdparty
-pkgver=0.2.0
+pkgver=0.2.1
 pkgrel=1
 pkgdesc="PiKVM - Check and install updates from the web interface (third-party)"
 url="https://github.com/bpasker/kvmd-updater-thirdparty"

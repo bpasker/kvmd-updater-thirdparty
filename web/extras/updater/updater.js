@@ -487,7 +487,8 @@ async function saveSettings(ev) {
 			[
 				`PiKVM will install updates and restart by itself ${getScheduleText(settings)}, when no one is connected.`
 				+ ` The next time is ${formatNext(getNext(settings))}.`,
-				"It will pause after a failed update. There is no automatic rollback, so don't use it if you can't reach PiKVM physically.",
+				"This is experimental. It will pause after a failed update, but there is no automatic rollback,"
+				+ " so don't use it if you can't reach PiKVM physically.",
 			],
 			"Turn on",
 			save,

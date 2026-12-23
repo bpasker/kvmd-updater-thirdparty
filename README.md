@@ -16,7 +16,7 @@ This is a third-party add-on. It isn't made or supported by the PiKVM team.
 - Checks every day, week or month, and shows the number of updates on PiKVM's main page.
 - Installs updates with one button and shows the progress. It runs PiKVM's own `pikvm-update`, then restarts PiKVM.
 - Keeps going if you close the page or lose the connection, and keeps the log after the restart.
-- Can also install updates by itself on the same schedule, if you turn it on.
+- Can also install updates by itself on the same schedule, if you turn it on. This is experimental.
 - Can send [Pushover](https://pushover.net) notifications when updates are available, installed, or failed.
 
 ## Before you use it
@@ -43,9 +43,9 @@ in a container that imitates PiKVM OS. Other PiKVM models haven't been tested.
 
    ```bash
    cd /tmp
-   curl -fLO https://github.com/bpasker/kvmd-updater-thirdparty/releases/download/v0.2.0/kvmd-updater-thirdparty-0.2.0-1-any.pkg.tar.xz
+   curl -fLO https://github.com/bpasker/kvmd-updater-thirdparty/releases/download/v0.2.1/kvmd-updater-thirdparty-0.2.1-1-any.pkg.tar.xz
    rw
-   pacman -U kvmd-updater-thirdparty-0.2.0-1-any.pkg.tar.xz
+   pacman -U kvmd-updater-thirdparty-0.2.1-1-any.pkg.tar.xz
    ro
    ```
 
@@ -92,7 +92,7 @@ the first updates, and then about new versions of PiKVM's own packages, because 
 
 ### Automatic installation
 
-It's off by default. If you turn it on, PiKVM installs updates within three hours after the selected time, but only if:
+It's experimental and off by default. If you turn it on, PiKVM installs updates within three hours after the selected time, but only if:
 
 - no one is watching the stream, and the virtual drive isn't connected to the server;
 - the check has found no conflicts between packages, and there is enough free space;

@@ -107,7 +107,7 @@ x 'mv /usr/lib/python3.12.gone /usr/lib/python3.12; mv /usr/lib/python3.gone /us
 wait_reboot
 ok "installed after the reboot" "installed 100 4.242-1 4.246-1" "$(field '" ".join(str(d["install"][k]) for k in ("status", "code", "kvmd_old", "kvmd_new"))')"
 ok "packages are updated" "kvmd 4.246-1" "$(x 'pacman -Q kvmd')"
-ok "filesystem is read-only again" "^ro," "$(x 'findmnt -no OPTIONS /')"
+ok "filesystem is read-only again" "^ro," "$(x 'findmnt -no OPTIONS / | cut -c1-40; systemctl status test-boot --no-pager | tail -5')"
 ok "log survived the reboot" "upgrading kvmd" "$(get log)"
 ok "Tailscale key is hidden in the log" "authkey=\[hidden\]" "$(get log)"
 ok "Tailscale key is not on the disk" "^0$" "$(x 'cat /var/lib/kvmd-updater/* /run/kvmd-updater/*.log 2>/dev/null | grep -c SECRET123 || true')"

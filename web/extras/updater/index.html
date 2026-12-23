@@ -54,7 +54,7 @@
             <legend>Automatic updates</legend>
             <label><input type="radio" name="mode" value="off"> Off</label>
             <label><input type="radio" name="mode" value="notify"> Check and show the number of updates on the main page</label>
-            <label><input type="radio" name="mode" value="install"> Check, install and restart when no one is connected</label>
+            <label><input type="radio" name="mode" value="install"> Check, install and restart when no one is connected (experimental)</label>
             <div id="schedule">
               <div class="row">
                 <select id="every" class="key" aria-label="How often">
@@ -67,8 +67,8 @@
               </div>
               <p class="dim">PiKVM's clock: <span id="clock"></span>. <span id="next"></span></p>
             </div>
-            <p id="auto-warning" class="notice warn" hidden>PiKVM can't roll back a bad update. If one goes wrong,
-              you'll need physical access to reflash it.</p>
+            <p id="auto-warning" class="notice warn" hidden>Automatic installation is experimental, and PiKVM can't roll back
+              a bad update. If one goes wrong, you'll need physical access to reflash it.</p>
           </fieldset>
           <div class="row">
             <button id="save-button" class="key" type="submit" disabled>Save</button>

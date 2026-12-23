@@ -25,7 +25,7 @@ import traceback  # noqa: F401  # pylint: disable=unused-import
 
 
 # =====
-VERSION = "0.2.0"
+VERSION = "0.2.1"
 
 RUN = "/run/kvmd-updater"
 WEB = f"{RUN}/web"
