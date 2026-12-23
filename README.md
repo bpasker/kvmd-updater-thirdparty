@@ -30,17 +30,26 @@ in a container that imitates PiKVM OS. Other PiKVM models haven't been tested.
 
 ## Install
 
-Connect to PiKVM with SSH, or open its web terminal and run `su -`. Then run:
+1. Become root on PiKVM. The commands below don't work without it.
 
-```bash
-cd /tmp
-curl -fLO https://github.com/bpasker/kvmd-updater-thirdparty/releases/download/v0.2.0/kvmd-updater-thirdparty-0.2.0-1-any.pkg.tar.xz
-rw
-pacman -U kvmd-updater-thirdparty-0.2.0-1-any.pkg.tar.xz
-ro
-```
+   - With SSH, connect as `root`.
+   - In PiKVM's web terminal, run this and enter the root password. It's not the password of the web interface:
 
-Open PiKVM's main page and click **Updates**.
+     ```bash
+     su -
+     ```
+
+2. Download and install the add-on:
+
+   ```bash
+   cd /tmp
+   curl -fLO https://github.com/bpasker/kvmd-updater-thirdparty/releases/download/v0.2.0/kvmd-updater-thirdparty-0.2.0-1-any.pkg.tar.xz
+   rw
+   pacman -U kvmd-updater-thirdparty-0.2.0-1-any.pkg.tar.xz
+   ro
+   ```
+
+3. Open PiKVM's main page and click **Updates**.
 
 `pikvm-update` doesn't update this add-on. To install a new version, do the same with the package from the
 [latest release](https://github.com/bpasker/kvmd-updater-thirdparty/releases/latest). Your settings are kept.
@@ -48,6 +57,8 @@ Open PiKVM's main page and click **Updates**.
 You can also build the package yourself with `make package`. It needs Docker.
 
 ## Remove
+
+Run this as root:
 
 ```bash
 rw
@@ -67,7 +78,7 @@ turn on automatic installation, or choose another time:
 - **every week**, on the selected day;
 - **every month**, on the first Sunday, Monday, or another day.
 
-The time is in PiKVM's time zone. The page shows the next check or installation in yours. To change PiKVM's time zone:
+The time is in PiKVM's time zone. The page shows the next check or installation in yours. To change PiKVM's time zone, run this as root:
 
 ```bash
 rw
