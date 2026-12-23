@@ -53,11 +53,20 @@
           <fieldset>
             <legend>Automatic updates</legend>
             <label><input type="radio" name="mode" value="off"> Off</label>
-            <label><input type="radio" name="mode" value="notify"> Check every day and show the number of updates on the main page</label>
-            <label><input type="radio" name="mode" value="install"> Install and restart when no one is connected, after
-              <select id="hour" class="key" aria-label="Hour"></select>
-            </label>
-            <p class="dim">PiKVM's clock: <span id="clock"></span><span id="hour-here"></span></p>
+            <label><input type="radio" name="mode" value="notify"> Check and show the number of updates on the main page</label>
+            <label><input type="radio" name="mode" value="install"> Check, install and restart when no one is connected</label>
+            <div id="schedule">
+              <div class="row">
+                <select id="every" class="key" aria-label="How often">
+                  <option value="day">Every day</option>
+                  <option value="week">Every week</option>
+                  <option value="month">Every month</option>
+                </select>
+                <span id="weekday-box">on <select id="weekday" class="key" aria-label="Day of the week"></select></span>
+                <span>after <select id="hour" class="key" aria-label="Hour"></select></span>
+              </div>
+              <p class="dim">PiKVM's clock: <span id="clock"></span>. <span id="next"></span></p>
+            </div>
             <p id="auto-warning" class="notice warn" hidden>PiKVM can't roll back a bad update. If one goes wrong,
               you'll need physical access to reflash it.</p>
           </fieldset>

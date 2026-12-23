@@ -25,7 +25,7 @@ import traceback  # noqa: F401  # pylint: disable=unused-import
 
 
 # =====
-VERSION = "0.1.2"
+VERSION = "0.2.0"
 
 RUN = "/run/kvmd-updater"
 WEB = f"{RUN}/web"
@@ -36,8 +36,9 @@ PST_SETTINGS = "/var/lib/kvmd/pst/data/kvmd-updater/settings.json"
 PST_PUSHOVER = "/var/lib/kvmd/pst/data/kvmd-updater/pushover.json"
 KVMD_SOCK = "/run/kvmd/kvmd.sock"
 
-DEFAULT_SETTINGS = {"mode": "notify", "hour": 3}
+DEFAULT_SETTINGS = {"mode": "notify", "every": "day", "weekday": 6, "hour": 9}  # The same as in jobs.py
 MODES = ("off", "notify", "install")
+EVERY = ("day", "week", "month")
 
 MAX_BODY = 4096
 MAX_LOG = 200 * 1024
@@ -91,13 +92,27 @@ def is_checking() -> bool:
         return False
 
 
+def get_utc_offsets(now: float) -> list[list[int]]:
+    # Pairs [since, offset] for the next 40 days, so the page can show the next scheduled time
+    # in the browser's time zone, even if the clocks change before it
+    step = 1800  # The clocks may change in the middle of a UTC hour
+    start = int(now) // step * step
+    offsets: list[list[int]] = []
+    for ts in range(start, start + 40 * 24 * 3600, step):
+        offset = time.localtime(ts).tm_gmtoff
+        if not offsets or offsets[-1][1] != offset:
+            offsets.append([ts, offset])
+    return offsets
+
+
 def get_state() -> dict:
     time.tzset()  # The time zone may be changed while the service is running
+    now = time.time()
     return {
         "version": VERSION,
-        "now": time.time(),
-        "clock": time.strftime("%H:%M %Z"),
-        "utc_offset": time.localtime().tm_gmtoff,
+        "now": now,
+        "clock": time.strftime("%H:%M %Z", time.localtime(now)),
+        "utc_offsets": get_utc_offsets(now),
         "boot": BOOT_ID,
         "settings": {
             **DEFAULT_SETTINGS,
@@ -186,13 +201,17 @@ def handle_install(data: dict) -> None:
 
 
 def handle_settings(data: dict) -> None:
-    mode = data.get("mode")
-    hour = data.get("hour")
-    if mode not in MODES or type(hour) is not int or not 0 <= hour <= 23:  # pylint: disable=unidiomatic-typecheck
+    settings = {name: data.get(name, value) for (name, value) in DEFAULT_SETTINGS.items()}
+    (mode, every, weekday, hour) = settings.values()
+    if (
+        mode not in MODES or every not in EVERY
+        or type(weekday) is not int or not 0 <= weekday <= 6  # pylint: disable=unidiomatic-typecheck
+        or type(hour) is not int or not 0 <= hour <= 23  # pylint: disable=unidiomatic-typecheck
+    ):
         raise ApiError(400, "Invalid settings")
     if mode == "install":
         check_passwd(data)  # This allows installing updates, so it's the same as doing it by hand
-    make_request("settings", {"mode": mode, "hour": hour})
+    make_request("settings", settings)
 
 
 def handle_pushover(data: dict) -> None:

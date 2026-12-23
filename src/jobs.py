@@ -11,6 +11,7 @@ while the install job is still running, and a late import would fail then.
 Only the standard library is used, so the package doesn't depend on a Python version.
 """
 
+import datetime
 import encodings.idna  # noqa: F401  # pylint: disable=unused-import
 import fcntl
 import grp
@@ -61,17 +62,17 @@ PST_NOTIFIED = f"{PST}/notified.json"
 
 KVMD_SOCK = "/run/kvmd/kvmd.sock"
 
-DEFAULT_SETTINGS = {"mode": "notify", "hour": 3, "ts": 0}
+# The weekday is used for "week", and for "month": then it's the first such day of the month. 0 is Monday.
+DEFAULT_SETTINGS = {"mode": "notify", "every": "day", "weekday": 6, "hour": 9, "ts": 0}
 MODES = ("off", "notify", "install")
+EVERY = ("day", "week", "month")
 
 # pikvm-update doesn't count its own package as an update, so do the same
 UPDATER_PACKAGE = "pikvm-os-updater"
 
-CHECK_EVERY = 23 * 3600
 RETRY_FAILED_CHECK = 3600
 FRESH_CHECK = 600
 AUTO_WINDOW_HOURS = 3
-AUTO_ATTEMPT_EVERY = 20 * 3600
 LOG_LIMIT = 2 * 1024 * 1024
 REBOOT_DELAY = 8
 REPORT_WITHIN = 24 * 3600  # Don't report old updates if Pushover is turned on later
@@ -159,13 +160,25 @@ def validate_settings(data: object) -> dict:
     if not isinstance(data, dict):
         raise ValueError("Settings must be an object")
     mode = data.get("mode")
+    every = data.get("every", DEFAULT_SETTINGS["every"])  # Before 0.2.0 it was always every day
+    weekday = data.get("weekday", DEFAULT_SETTINGS["weekday"])
     hour = data.get("hour")
     if mode not in MODES:
         raise ValueError("Invalid mode")
+    if every not in EVERY:
+        raise ValueError("Invalid schedule")
+    if type(weekday) is not int or not 0 <= weekday <= 6:  # pylint: disable=unidiomatic-typecheck
+        raise ValueError("Invalid weekday")
     if type(hour) is not int or not 0 <= hour <= 23:  # pylint: disable=unidiomatic-typecheck
         raise ValueError("Invalid hour")
     ts = data.get("ts")
-    return {"mode": mode, "hour": hour, "ts": (ts if isinstance(ts, (int, float)) else 0)}
+    return {
+        "mode": mode,
+        "every": every,
+        "weekday": weekday,
+        "hour": hour,
+        "ts": (ts if isinstance(ts, (int, float)) else 0),
+    }
 
 
 def load_settings() -> dict:
@@ -269,9 +282,10 @@ def get_notified() -> dict:
     return (read_json(NOTIFIED) or read_json(PST_NOTIFIED))
 
 
-def update_notified(**changes: object) -> None:
+def update_notified(save: bool=True, **changes: object) -> None:
     write_json(NOTIFIED, {**get_notified(), **changes})
-    run_with_pst("install", "-D", "-m644", NOTIFIED, PST_NOTIFIED)
+    if save:
+        run_with_pst("install", "-D", "-m644", NOTIFIED, PST_NOTIFIED)
 
 
 def get_own_versions(packages: list[dict]) -> dict:
@@ -289,9 +303,10 @@ def get_kvmd_text(packages: list[dict]) -> str:
     return ""
 
 
-def notify_available(result: dict) -> None:
-    # Arch has new packages almost every day, so notify only about the first updates
-    # after an installation, and then about new versions of PiKVM's own packages.
+def notify_available(result: dict, every: str) -> None:
+    # Arch has new packages almost every day, so the daily schedule notifies only about
+    # the first updates after an installation, and then about new versions of PiKVM's
+    # own packages. The other ones notify each time if there is something to install.
     if not result.get("ok") or not load_pushover():
         return
     packages = result["packages"]
@@ -300,13 +315,16 @@ def notify_available(result: dict) -> None:
     if not packages:
         if before is not None:
             update_notified(available=None)
+        set_done(every)
         return
-    if before is not None and is_known(own, before):
+    if every == "day" and before is not None and is_known(own, before):
+        set_done(every)
         return
     count = len(packages)
     message = f"{count} update{'' if count == 1 else 's'} available for PiKVM.{get_kvmd_text(packages)}"
     if notify("PiKVM updates available", message):
         update_notified(available=own)
+        set_done(every)
 
 
 def notify_blocked(result: dict, reason: str, hour: int) -> None:
@@ -580,6 +598,45 @@ def install() -> None:
         notify_result(state)
 
 
+# ===== Schedule
+def get_slot(settings: dict, now: float) -> float:
+    """
+    Returns the latest scheduled time that has already come, in PiKVM's time zone.
+    """
+
+    today = datetime.date.fromtimestamp(now)
+    for back in range(40):  # The first weekdays of two months are up to 35 days apart
+        day = today - datetime.timedelta(days=back)
+        if settings["every"] != "day" and day.weekday() != settings["weekday"]:
+            continue
+        if settings["every"] == "month" and day.day > 7:
+            continue
+        # If the clocks go back and this hour is repeated, it's always the first one. mktime() may return any of them.
+        ts = datetime.datetime(day.year, day.month, day.day, settings["hour"]).timestamp()
+        if ts <= now:
+            return ts
+    raise RuntimeError("Can't find the scheduled time")
+
+
+def is_due(settings: dict, last: dict, now: float) -> bool:
+    """
+    Checks if there is still something to do for the latest scheduled time. If PiKVM was
+    turned off or busy then, it remains due, and the installation is tried the next night.
+    """
+
+    slot = get_slot(settings, now)
+    if slot < settings["ts"] <= now:
+        return False  # It was before the settings were saved, so wait for the next one
+    if slot <= get_notified().get("done", 0) <= now:
+        return False
+    return not (last.get("status") in ("installed", "up-to-date") and slot <= last["started"] <= now)
+
+
+def set_done(every: str) -> None:
+    # It's not important to remember this after a reboot if the next time is tomorrow anyway
+    update_notified(save=(every != "day"), done=time.time())
+
+
 # ===== Automatic mode
 class UnixConnection(http.client.HTTPConnection):
     def __init__(self, path: str, timeout: float) -> None:
@@ -632,11 +689,9 @@ def get_auto_block(settings: dict, last: dict, now: float) -> (str | None):
     failed = (last.get("status") in ("running", "failed", "config-broken"))
     if failed and settings["ts"] < last.get("finished", last.get("started", 0)):
         return "paused, because the last update has failed. Save the settings again to resume"
-    if not is_in_window(settings["hour"], time.localtime(now).tm_hour):
-        return None
-    if last.get("automatic") and 0 <= now - last.get("started", 0) < AUTO_ATTEMPT_EVERY:
-        return None
-    return ""
+    if is_in_window(settings["hour"], time.localtime(now).tm_hour) and is_due(settings, last, now):
+        return ""
+    return None
 
 
 def auto() -> None:
@@ -650,16 +705,21 @@ def auto() -> None:
         return
 
     now = time.time()
-    last_check = read_json(CHECK)
-    age = now - last_check.get("ts", 0)
-    if not 0 <= age < (CHECK_EVERY if last_check.get("ok") else RETRY_FAILED_CHECK):
+    last = (read_json(INSTALL) or read_json(f"{LAST}/install.json"))
+    last_check = read_json(CHECK)  # It doesn't survive a reboot, so there is always a check after it
+    checked = last_check.get("ts", 0)
+    if (
+        not get_slot(settings, now) <= checked <= now
+        or (not last_check.get("ok") and now - checked >= RETRY_FAILED_CHECK)
+    ):
         last_check = check()
 
     if settings["mode"] != "install":
-        notify_available(last_check)
+        if is_due(settings, last, now):
+            notify_available(last_check, settings["every"])
         return
 
-    reason = get_auto_block(settings, read_json(f"{LAST}/install.json"), now)
+    reason = get_auto_block(settings, last, now)
     waiting = (reason == "")
     if waiting:
         result = read_json(CHECK)
@@ -669,6 +729,7 @@ def auto() -> None:
             reason = "the check has failed"
         elif not result["packages"]:
             reason = None
+            set_done(settings["every"])
         elif result["free_space"] < result["download_size"] * 2:
             reason = "not enough free space"
         else:

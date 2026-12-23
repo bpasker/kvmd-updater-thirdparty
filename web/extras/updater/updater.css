@@ -160,6 +160,13 @@ fieldset select {
 	font-size: 14px;
 	vertical-align: middle;
 }
+#schedule {
+	margin-left: 25px;
+}
+#schedule .row {
+	font-size: 14px;
+	margin: 5px 0 10px 0;
+}
 
 dialog {
 	box-sizing: border-box;

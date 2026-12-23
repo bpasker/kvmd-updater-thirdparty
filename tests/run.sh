@@ -17,6 +17,7 @@ mv "$ctx/clone/configs/nginx" "$ctx/kvmd/configs/"; mv "$ctx/clone/web" "$ctx/kv
 curl -fsS -o "$ctx/pikvm-update.sh" https://raw.githubusercontent.com/pikvm/packages/master/packages/pikvm-os-updater/pikvm-update.sh
 cp Dockerfile setup.sh packages.txt fake-kvmd.py fake-pushover.py ../dist/*.pkg.tar.xz "$ctx/"
 docker build -q -t $image "$ctx" >/dev/null
+docker run --rm --network none -v "$PWD/..:/src:ro" --entrypoint python3 $image -I /src/tests/schedule.py
 
 passed=0
 failed=0
@@ -42,6 +43,7 @@ field() { get state | python3 -c "import json, sys; d = json.load(sys.stdin)['re
 until_field() { for _ in $(seq 60); do [ "$(field "$1")" = "$2" ] && return; sleep 0.5; done; }
 repo() { x "cp /repo/$1.conf /run/repo.conf"; }
 check() { before=$(field 'd["check"].get("ts")'); post check '{}' >/dev/null; for _ in $(seq 60); do [ "$(field 'd["check"].get("ts")')" != "$before" ] && return; sleep 0.5; done; }
+old_settings() { x "sed -i 's/\"ts\": [0-9.]*/\"ts\": 1/' /run/kvmd-updater/settings.json" >/dev/null; }
 login='"user": "admin", "passwd": "secret"'
 u30=$(printf 'u%.0s' $(seq 30)); a30=$(printf 'a%.0s' $(seq 30))
 pushover() { post pushover "{\"user\": \"$u30\", \"token\": \"$1\"}"; for _ in $(seq 60); do [ "$(field 'd["pushover"]["last"].get("ts", 0) > '"${2:-0}")" = True ] && return; sleep 0.5; done; }
@@ -61,6 +63,8 @@ ok "header injection in the password" "code=403" "$(post install '{"user": "admi
 ok "auto mode without a password" "code=403" "$(post settings '{"mode": "install", "hour": 3}')"
 ok "invalid mode" "code=400" "$(post settings '{"mode": "evil", "hour": 3}')"
 ok "invalid hour" "code=400" "$(post settings '{"mode": "off", "hour": true}')"
+ok "invalid schedule" "code=400" "$(post settings '{"mode": "off", "every": "year", "hour": 3}')"
+ok "invalid weekday" "code=400" "$(post settings '{"mode": "off", "every": "week", "weekday": 7, "hour": 3}')"
 ok "invalid JSON" "code=400" "$(post check '[1]')"
 sleep 1; ok "nothing was started" "^inactive.*{}" "$(x 'systemctl is-active kvmd-updater-install' | tr '\n' ' ')$(field 'd["install"]')"
 ok "web user can't start root jobs" "(denied|authentication required|Access)" "$(x 'setpriv --reuid=kvmd-updater --regid=kvmd-updater --init-groups systemctl start --no-ask-password kvmd-updater-install')"
@@ -78,11 +82,11 @@ repo broken; check; ok "broken dependency (pikvm#1628)" "resolve.*python<3.15" "
 repo offline; check; ok "no network" "download.*error" "$(field 'd["check"]["kind"], d["check"]["error"]')"
 
 echo "== Settings"
-ok "save" "code=200" "$(post settings '{"mode": "off", "hour": 5}')"; until_field 'd["settings"].get("saved")' True
-ok "saved permanently" '"mode": "off", "hour": 5' "$(x 'cat /var/lib/kvmd/pst/data/kvmd-updater/settings.json')"
+ok "save" "code=200" "$(post settings '{"mode": "off", "every": "month", "weekday": 2, "hour": 5}')"; until_field 'd["settings"].get("saved")' True
+ok "saved permanently" '"mode": "off", "every": "month", "weekday": 2, "hour": 5' "$(x 'cat /var/lib/kvmd/pst/data/kvmd-updater/settings.json')"
 ok "no count when it's off" '^name: "Updates"' "$(x 'cat /run/kvmd-updater/manifest.yaml')"
 x 'rw; ln -sf /usr/share/zoneinfo/Asia/Kolkata /etc/localtime; ro' >/dev/null
-ok "a new time zone is used without a restart" ":[0-9]+ IST 19800$" "$(field 'd["clock"], d["utc_offset"]' | tr -d "(),'")"
+ok "a new time zone is used without a restart" ":[0-9]+ IST 19800 1$" "$(field 'd["clock"], d["utc_offsets"][0][1], len(d["utc_offsets"])' | tr -d "(),'")"
 x 'cd /run/kvmd-updater/request; as() { setpriv --reuid=kvmd-updater --regid=kvmd-updater --init-groups "$@"; }; as ln -s /etc/shadow settings; as mkdir check; as mkfifo install; as sh -c "head -c 100000 /dev/zero > junk"; sleep 2' >/dev/null
 ok "malicious request files are ignored and removed" "^0 active inactive$" "$(x 'ls -A /run/kvmd-updater/request | wc -l; systemctl is-active kvmd-updater-request.path kvmd-updater-install' | tr '\n' ' ' | sed 's/ $//')"
 ok "settings are not changed by them" "off 5" "$(field 'd["settings"]["mode"], d["settings"]["hour"]' | tr -d "(),'")"
@@ -107,7 +111,7 @@ ok "filesystem is read-only again" "^ro," "$(x 'findmnt -no OPTIONS /')"
 ok "log survived the reboot" "upgrading kvmd" "$(get log)"
 ok "Tailscale key is hidden in the log" "authkey=\[hidden\]" "$(get log)"
 ok "Tailscale key is not on the disk" "^0$" "$(x 'cat /var/lib/kvmd-updater/* /run/kvmd-updater/*.log 2>/dev/null | grep -c SECRET123 || true')"
-ok "settings survived the reboot" "off 5" "$(field 'd["settings"]["mode"], d["settings"]["hour"]' | tr -d "(),'")"
+ok "settings survived the reboot" "off month 2 5" "$(field 'd["settings"]["mode"], d["settings"]["every"], d["settings"]["weekday"], d["settings"]["hour"]' | tr -d "(),'")"
 
 echo "== Failures"
 fresh; repo broken
@@ -115,7 +119,7 @@ post install "{$login}" >/dev/null; until_field 'd["install"].get("status")' fai
 ok "failed update" "^failed False$" "$(field 'd["install"]["status"], d["checking"]' | tr -d "(),'")"
 hour=$(x 'date +%-H')
 x 'systemctl start kvmd-updater-auto' >/dev/null; post settings "{\"mode\": \"install\", \"hour\": $hour, $login}" >/dev/null; until_field 'd["settings"].get("saved")' True
-x "sed -i 's/\"ts\": [0-9.]*/\"ts\": 1/' /run/kvmd-updater/settings.json; systemctl start kvmd-updater-auto" >/dev/null
+old_settings; x 'systemctl start kvmd-updater-auto' >/dev/null
 ok "auto mode is paused after a failure" "paused" "$(field 'd["auto"]')"
 fresh; repo good; x 'touch /tmp/kvmd-broken' >/dev/null
 post install "{$login}" >/dev/null; until_field 'd["install"].get("status")' config-broken; sleep 12
@@ -132,6 +136,8 @@ ok "only checks by default" "^20 {}$" "$(field 'len(d["check"]["packages"]), d["
 post settings "{\"mode\": \"install\", \"hour\": $(((hour + 5) % 24)), $login}" >/dev/null; until_field 'd["settings"].get("saved")' True
 x 'systemctl start kvmd-updater-auto' >/dev/null; ok "waits for the right hour" "^{} {}$" "$(field 'd["auto"], d["install"]' | tr -d "(),")"
 post settings "{\"mode\": \"install\", \"hour\": $hour, $login}" >/dev/null; until_field "d['settings']['hour']" "$hour"; sleep 2
+x 'systemctl start kvmd-updater-auto' >/dev/null; ok "a time before saving the settings doesn't count" "^{} {}$" "$(field 'd["auto"], d["install"]' | tr -d "(),")"
+old_settings
 x 'echo "{}" > /tmp/kvmd-streamer.json; systemctl start kvmd-updater-auto' >/dev/null; ok "waits while someone is connected" "someone is connected.* {}" "$(field 'd["auto"], d["install"]')"
 x 'rm /tmp/kvmd-streamer.json; echo true > /tmp/kvmd-msd.json; systemctl start kvmd-updater-auto' >/dev/null; ok "waits while the virtual drive is connected" "virtual drive" "$(field 'd["auto"]["reason"]')"
 x 'rm /tmp/kvmd-msd.json; systemctl stop kvmd; systemctl start kvmd-updater-auto; cat /run/kvmd-updater/auto.json; systemctl start kvmd' > "$ctx/out"; wait_api; ok "waits if KVMD doesn't answer" "can't find out" "$(cat "$ctx/out")"
@@ -159,7 +165,7 @@ ok "an installation resets what was reported" "'blocked': None" "$(x "python3 -c
 night() { x "sed -i 's/\"hour\": [0-9]*/\"hour\": $(x 'date +%-H')/' /run/kvmd-updater/settings.json; systemctl start kvmd-updater-auto" >/dev/null; }
 morning() { x "sed -i 's/\"hour\": [0-9]*/\"hour\": $((($(x 'date +%-H') + 19) % 24))/' /run/kvmd-updater/settings.json; systemctl start kvmd-updater-auto" >/dev/null; }
 fresh; pushover $a30 >/dev/null; repo good; x 'echo "{}" > /tmp/kvmd-streamer.json; rm /tmp/pushover.txt' >/dev/null
-post settings "{\"mode\": \"install\", \"hour\": 3, $login}" >/dev/null; until_field 'd["settings"].get("saved")' True
+post settings "{\"mode\": \"install\", \"hour\": 3, $login}" >/dev/null; until_field 'd["settings"].get("saved")' True; old_settings
 night; night; ok "nothing is sent while it can still be installed" "^$" "$(sent)"
 morning; ok "waiting updates are reported in the morning" "^PiKVM updates are waiting \| 20 updates were not installed automatically: someone is connected. PiKVM will try again after [0-9]{2}:00. KVMD 4.242-1 -> 4.246-1.$" "$(sent)"
 morning; night; morning; ok "but not every day" "^1$" "$(sent | grep -c .)"

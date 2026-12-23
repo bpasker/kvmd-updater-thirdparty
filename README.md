@@ -13,10 +13,10 @@ This is a third-party add-on. It isn't made or supported by the PiKVM team.
 ## What it does
 
 - Shows the available updates, PiKVM's own packages first. The check changes nothing and keeps the filesystem read-only.
-- Shows the number of updates on PiKVM's main page.
+- Checks every day, week or month, and shows the number of updates on PiKVM's main page.
 - Installs updates with one button and shows the progress. It runs PiKVM's own `pikvm-update`, then restarts PiKVM.
 - Keeps going if you close the page or lose the connection, and keeps the log after the restart.
-- Can install updates by itself at night, if you turn it on.
+- Can also install updates by itself on the same schedule, if you turn it on.
 - Can send [Pushover](https://pushover.net) notifications when updates are available, installed, or failed.
 
 ## Before you use it
@@ -26,8 +26,7 @@ This is a third-party add-on. It isn't made or supported by the PiKVM team.
 
 **What has been tested.** On a PiKVM V4 Plus: installing 68 real updates (KVMD 4.242 to 4.246, with a new kernel),
 the restart after them, and Pushover. Failed updates, power loss, and automatic installation have been tested only
-in a container that imitates PiKVM OS. Other PiKVM models haven't been tested yet. If you try one,
-please [open an issue](https://github.com/bpasker/kvmd-updater-thirdparty/issues) and say how it went.
+in a container that imitates PiKVM OS. Other PiKVM models haven't been tested.
 
 ## Install
 
@@ -35,9 +34,9 @@ Connect to PiKVM with SSH, or open its web terminal and run `su -`. Then run:
 
 ```bash
 cd /tmp
-curl -fLO https://github.com/bpasker/kvmd-updater-thirdparty/releases/download/v0.1.2/kvmd-updater-thirdparty-0.1.2-1-any.pkg.tar.xz
+curl -fLO https://github.com/bpasker/kvmd-updater-thirdparty/releases/download/v0.2.0/kvmd-updater-thirdparty-0.2.0-1-any.pkg.tar.xz
 rw
-pacman -U kvmd-updater-thirdparty-0.1.2-1-any.pkg.tar.xz
+pacman -U kvmd-updater-thirdparty-0.2.0-1-any.pkg.tar.xz
 ro
 ```
 
@@ -59,9 +58,16 @@ ro
 The settings and Pushover keys remain in `/var/lib/kvmd/pst/data/kvmd-updater`. Click **Turn off** in the Pushover
 section before removing the add-on to delete the keys.
 
-## Automatic installation
+## Schedule
 
-The time is in PiKVM's time zone, which may differ from yours. The page shows both. To change PiKVM's time zone:
+By default, PiKVM checks for updates every day after 09:00 and doesn't install them. On the Updates page you can turn this off,
+turn on automatic installation, or choose another time:
+
+- **every day**;
+- **every week**, on the selected day;
+- **every month**, on the first Sunday, Monday, or another day.
+
+The time is in PiKVM's time zone. The page shows the next check or installation in yours. To change PiKVM's time zone:
 
 ```bash
 rw
@@ -69,14 +75,20 @@ timedatectl set-timezone Europe/London
 ro
 ```
 
-Automatic installation is off by default. If you turn it on, PiKVM installs updates within three hours after the selected time, but only if:
+If PiKVM is turned off at that time, it checks after it starts. It also checks after each restart, because the list of updates isn't kept.
+With Pushover, the weekly and monthly checks send a message each time there are updates. The daily one sends it only about
+the first updates, and then about new versions of PiKVM's own packages, because system packages change almost every day.
+
+### Automatic installation
+
+It's off by default. If you turn it on, PiKVM installs updates within three hours after the selected time, but only if:
 
 - no one is watching the stream, and the virtual drive isn't connected to the server;
 - the check has found no conflicts between packages, and there is enough free space;
 - the previous update didn't fail. After a failure it's paused until you save the settings again.
 
-If updates are still waiting when the three hours are over, you get a Pushover notification with the reason.
-It isn't repeated every day: only when there's a new version of PiKVM's own packages, or after a week.
+If updates are still waiting when the three hours are over, PiKVM tries again the next night, even if the schedule is weekly or monthly.
+You get a Pushover notification with the reason. It isn't repeated every day: only when there's a new version of PiKVM's own packages, or after a week.
 
 If PiKVM is configured to keep the video stream always on, it always looks like someone is connected,
 so updates won't be installed automatically.

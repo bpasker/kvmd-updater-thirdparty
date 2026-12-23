@@ -10,6 +10,8 @@ const FAST = 2000;
 const SLOW = 10000;
 const RESTARTING = "This page will come back by itself. It usually takes a minute or two.";
 const START_TIMEOUT = 60;  // Seconds for systemd to start a requested job
+const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+const USUAL_HOURS = {"notify": 9, "install": 3};  // Messages are better in the morning, restarts at night
 
 let g_state = null;
 let g_requested = {"check": 0, "install": 0, "pushover": 0};  // By PiKVM's clock
@@ -66,18 +68,49 @@ function formatTime(ts) {
 	return new Date(ts * 1000).toLocaleString([], {"dateStyle": "medium", "timeStyle": "short"});
 }
 
-function getHourHere() {
-	// Converts the selected hour from PiKVM's time zone to the browser's one. Empty if they're the same.
-	let offset = g_state.utc_offset;
-	if (offset === -60 * new Date(g_state.now * 1000).getTimezoneOffset()) {
-		return "";
+function getNext(settings) {
+	// The next scheduled time, in seconds. Days are counted by PiKVM's calendar, see also get_slot() in jobs.py.
+	const DAY = 24 * 3600;
+	let today = Math.floor((g_state.now + g_state.utc_offsets[0][1]) / DAY);
+	for (let day = today; day < today + 40; ++day) {
+		let date = new Date(day * DAY * 1000);
+		if (settings.every !== "day" && (date.getUTCDay() + 6) % 7 !== settings.weekday) {
+			continue;
+		}
+		if (settings.every === "month" && date.getUTCDate() > 7) {
+			continue;
+		}
+		let local = day * DAY + settings.hour * 3600;
+		let ts = local - g_state.utc_offsets[0][1];
+		for (let [since, offset] of g_state.utc_offsets.slice(1)) {
+			// If this hour is repeated because the clocks go back, use the first one
+			if (ts >= since && local - offset >= since) {
+				ts = local - offset;
+			}
+		}
+		if (ts > g_state.now) {
+			return ts;
+		}
 	}
-	let day = 24 * 3600;
-	let ts = Math.floor((g_state.now + offset) / day) * day + Number($("hour").value) * 3600 - offset;
-	if (ts <= g_state.now) {
-		ts += day;
-	}
-	return new Date(ts * 1000).toLocaleTimeString([], {"timeStyle": "short"});
+	return null;
+}
+
+function formatNext(ts) {
+	let date = new Date(ts * 1000);
+	let text = date.toLocaleString([], {
+		"weekday": "short", "month": "short", "day": "numeric", "hour": "numeric", "minute": "2-digit",
+	});
+	let offset = g_state.utc_offsets.filter(([since, _]) => since <= ts).pop()[1];
+	return text + (offset === -60 * date.getTimezoneOffset() ? "" : " in your time zone");
+}
+
+function getScheduleText(settings) {
+	let day = {
+		"day": "every day",
+		"week": `every ${WEEKDAYS[settings.weekday]}`,
+		"month": `on the first ${WEEKDAYS[settings.weekday]} of every month`,
+	}[settings.every];
+	return `${day} after ${String(settings.hour).padStart(2, "0")}:00`;
 }
 
 function setText(el, text) {
@@ -318,11 +351,19 @@ function renderSettings() {
 	setText($("clock"), g_state.clock);
 	if (!g_dirty) {
 		document.querySelector(`input[name="mode"][value="${g_state.settings.mode}"]`).checked = true;
+		$("every").value = g_state.settings.every;
+		$("weekday").value = g_state.settings.weekday;
 		$("hour").value = g_state.settings.hour;
 	}
-	let here = getHourHere();
-	setText($("hour-here"), (here && `. ${$("hour").selectedOptions[0].textContent} there is ${here} in your time zone.`));
-	$("auto-warning").hidden = (getMode() !== "install");
+	let settings = getSettings();
+	$("schedule").hidden = (settings.mode === "off");
+	$("weekday-box").hidden = (settings.every === "day");
+	for (let option of $("weekday").options) {
+		setText(option, (settings.every === "month" ? "the first " : "") + WEEKDAYS[option.value]);
+	}
+	let next = getNext(settings);
+	setText($("next"), (next && `Next ${settings.mode === "install" ? "installation" : "check"}: ${formatNext(next)}.`));
+	$("auto-warning").hidden = (settings.mode !== "install");
 	$("save-button").disabled = !g_dirty;
 }
 
@@ -332,7 +373,7 @@ function renderPushover() {
 	let sending = isPending("pushover", last.ts);
 
 	let texts = {
-		"off": "a message after each installation or failure. To hear about new updates too, turn on the daily check.",
+		"off": "a message after each installation or failure. To hear about new updates too, turn on the scheduled check.",
 		"notify": "a message when updates are available, and after each installation or failure.",
 		"install": "a message after each installation or failure, and when something keeps updates from being installed.",
 	};
@@ -355,8 +396,13 @@ function renderPushover() {
 	}
 }
 
-function getMode() {
-	return document.querySelector("input[name=\"mode\"]:checked").value;
+function getSettings() {
+	return {
+		"mode": document.querySelector("input[name=\"mode\"]:checked").value,
+		"every": $("every").value,
+		"weekday": Number($("weekday").value),
+		"hour": Number($("hour").value),
+	};
 }
 
 
@@ -422,7 +468,7 @@ function installNow() {
 
 async function saveSettings(ev) {
 	ev.preventDefault();
-	let settings = {"mode": getMode(), "hour": Number($("hour").value)};
+	let settings = getSettings();
 	let save = async function(login) {
 		await request("settings", {...settings, ...login});
 		// Saving takes a few seconds, show the new values right away
@@ -436,12 +482,11 @@ async function saveSettings(ev) {
 		g_timer = setTimeout(refresh, 5000);
 	};
 	if (settings.mode === "install") {
-		let here = getHourHere();
-		let hour = $("hour").selectedOptions[0].textContent + (here && ` (${here} in your time zone)`);
 		confirmAction(
 			"Turn on automatic installation?",
 			[
-				`PiKVM will install updates and restart by itself after ${hour}, when no one is connected.`,
+				`PiKVM will install updates and restart by itself ${getScheduleText(settings)}, when no one is connected.`
+				+ ` The next time is ${formatNext(getNext(settings))}.`,
 				"It will pause after a failed update. There is no automatic rollback, so don't use it if you can't reach PiKVM physically.",
 			],
 			"Turn on",
@@ -488,12 +533,20 @@ async function main() {
 	for (let hour = 0; hour < 24; ++hour) {
 		$("hour").append(new Option(`${String(hour).padStart(2, "0")}:00`, hour));
 	}
+	WEEKDAYS.forEach((name, weekday) => $("weekday").append(new Option(name, weekday)));
 	$("check-button").onclick = checkNow;
 	$("install-button").onclick = installNow;
 	$("confirm-cancel").onclick = () => $("confirm").close();
 	$("last").ontoggle = toggleLastLog;
 	$("settings").onsubmit = saveSettings;
-	$("settings").onchange = function() {
+	$("settings").onchange = function(ev) {
+		if (ev.target.name === "mode") {
+			// Suggest another hour, but only if the old one was just a suggestion too
+			let other = USUAL_HOURS[ev.target.value === "install" ? "notify" : "install"];
+			if (ev.target.value in USUAL_HOURS && Number($("hour").value) === other) {
+				$("hour").value = USUAL_HOURS[ev.target.value];
+			}
+		}
 		g_dirty = true;
 		renderSettings();
 	};
@@ -503,11 +556,6 @@ async function main() {
 	};
 	$("pushover-test").onclick = () => pushoverAction("pushover-test", {});
 	$("pushover-remove").onclick = () => pushoverAction("pushover-remove", {});
-	$("hour").onfocus = function() {
-		document.querySelector("input[name=\"mode\"][value=\"install\"]").checked = true;
-		g_dirty = true;
-		renderSettings();
-	};
 
 	refresh();
 	try {

@@ -1,8 +1,7 @@
 [Unit]
 Description=PiKVM - Web updates (schedule)
 
-# The job itself decides if it's time to do something: a check once a day,
-# and an installation only if it's enabled
+# The job itself decides if it's time to do something, see the schedule in the settings
 [Timer]
 OnBootSec=5min
 OnCalendar=hourly
