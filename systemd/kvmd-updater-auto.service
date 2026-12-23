@@ -1,0 +1,9 @@
+[Unit]
+Description=PiKVM - Web updates (scheduled check)
+
+# Several quick requests are fine
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /usr/lib/kvmd-updater/jobs.py auto

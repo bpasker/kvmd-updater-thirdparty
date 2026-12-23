@@ -1,0 +1,36 @@
+[Unit]
+Description=PiKVM - Web updates (unprivileged API)
+After=network.target kvmd.service
+
+[Service]
+User=kvmd-updater
+Group=kvmd-updater
+Type=simple
+Restart=always
+RestartSec=3
+ExecStart=/usr/bin/python3 -I /usr/lib/kvmd-updater/server.py
+TimeoutStopSec=5
+
+# It only talks over UNIX sockets and writes to /run/kvmd-updater, where only two
+# directories belong to it. They must be on the same mount to move files between them.
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+ProtectSystem=strict
+ReadWritePaths=/run/kvmd-updater
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

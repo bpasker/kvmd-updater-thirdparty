@@ -1,0 +1,40 @@
+# shellcheck shell=bash disable=SC2148
+
+_units="kvmd-updater.service kvmd-updater-request.path kvmd-updater-auto.timer"
+_boot_units="kvmd-updater-report.service"
+
+_reload_nginx() {
+	if systemctl is-active --quiet kvmd-nginx; then
+		echo "==> Reloading kvmd-nginx ..."
+		kvmd-nginx-mkconf /etc/kvmd/nginx/nginx.conf.mako /run/kvmd/nginx.conf || true
+		systemctl reload-or-restart kvmd-nginx || true
+	fi
+}
+
+post_install() {
+	post_upgrade
+}
+
+post_upgrade() {
+	echo "==> Setting up web updates ..."
+	systemd-sysusers /usr/lib/sysusers.d/kvmd-updater.conf || true
+	systemctl daemon-reload || true
+	systemctl enable $_units $_boot_units || true
+	if [ -d /run/systemd/system ]; then
+		systemd-tmpfiles --create /usr/lib/tmpfiles.d/kvmd-updater.conf || true
+		systemctl restart $_units || true
+		_reload_nginx
+	fi
+}
+
+pre_remove() {
+	systemctl disable --now $_units $_boot_units || true
+}
+
+post_remove() {
+	rm -rf /run/kvmd-updater /var/lib/kvmd-updater
+	if [ -d /run/systemd/system ]; then
+		systemctl daemon-reload || true
+		_reload_nginx
+	fi
+}

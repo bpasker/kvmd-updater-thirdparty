@@ -1,0 +1,11 @@
+[Unit]
+Description=PiKVM - Web updates (report the result after a restart)
+Wants=network-online.target
+After=network-online.target kvmd.service kvmd-pst.service
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/python3 -I /usr/lib/kvmd-updater/jobs.py report
+
+[Install]
+WantedBy=multi-user.target

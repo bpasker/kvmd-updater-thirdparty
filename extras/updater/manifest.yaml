@@ -1,0 +1,6 @@
+name: "Updates"
+description: Check and install PiKVM updates
+icon: extras/updater/updater.svg
+path: extras/updater
+daemon: kvmd-updater
+place: 24

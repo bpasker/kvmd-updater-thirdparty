@@ -1,0 +1,105 @@
+# Web updates for PiKVM
+
+Check, install and schedule [PiKVM](https://pikvm.org) updates from the web interface instead of the terminal.
+
+This is a third-party add-on. It isn't made or supported by the PiKVM team.
+
+![The number of updates on PiKVM's main page](docs/main-page.jpg)
+
+![The Updates page](docs/screenshot.jpg)
+
+![Installing updates](docs/installing.jpg)
+
+## What it does
+
+- Shows the available updates, PiKVM's own packages first. The check changes nothing and keeps the filesystem read-only.
+- Shows the number of updates on PiKVM's main page.
+- Installs updates with one button and shows the progress. It runs PiKVM's own `pikvm-update`, then restarts PiKVM.
+- Keeps going if you close the page or lose the connection, and keeps the log after the restart.
+- Can install updates by itself at night, if you turn it on.
+- Can send [Pushover](https://pushover.net) notifications when updates are available, installed, or failed.
+
+## Before you use it
+
+**There is no rollback.** PiKVM can't return to the previous version if an update goes wrong. This is the same with
+`pikvm-update` in the terminal. Only install updates when you can physically reach PiKVM to reflash it.
+
+**What has been tested.** On a PiKVM V4 Plus: installing 68 real updates (KVMD 4.242 to 4.246, with a new kernel),
+the restart after them, and Pushover. Failed updates, power loss, and automatic installation have been tested only
+in a container that imitates PiKVM OS. Other PiKVM models haven't been tested yet. If you try one,
+please [open an issue](https://github.com/bpasker/kvmd-updater-thirdparty/issues) and say how it went.
+
+## Install
+
+Connect to PiKVM with SSH, or open its web terminal and run `su -`. Then run:
+
+```bash
+cd /tmp
+curl -fLO https://github.com/bpasker/kvmd-updater-thirdparty/releases/download/v0.1.2/kvmd-updater-thirdparty-0.1.2-1-any.pkg.tar.xz
+rw
+pacman -U kvmd-updater-thirdparty-0.1.2-1-any.pkg.tar.xz
+ro
+```
+
+Open PiKVM's main page and click **Updates**.
+
+`pikvm-update` doesn't update this add-on. To install a new version, do the same with the package from the
+[latest release](https://github.com/bpasker/kvmd-updater-thirdparty/releases/latest). Your settings are kept.
+
+You can also build the package yourself with `make package`. It needs Docker.
+
+## Remove
+
+```bash
+rw
+pacman -R kvmd-updater-thirdparty
+ro
+```
+
+The settings and Pushover keys remain in `/var/lib/kvmd/pst/data/kvmd-updater`. Click **Turn off** in the Pushover
+section before removing the add-on to delete the keys.
+
+## Automatic installation
+
+The time is in PiKVM's time zone, which may differ from yours. The page shows both. To change PiKVM's time zone:
+
+```bash
+rw
+timedatectl set-timezone Europe/London
+ro
+```
+
+Automatic installation is off by default. If you turn it on, PiKVM installs updates within three hours after the selected time, but only if:
+
+- no one is watching the stream, and the virtual drive isn't connected to the server;
+- the check has found no conflicts between packages, and there is enough free space;
+- the previous update didn't fail. After a failure it's paused until you save the settings again.
+
+If updates are still waiting when the three hours are over, you get a Pushover notification with the reason.
+It isn't repeated every day: only when there's a new version of PiKVM's own packages, or after a week.
+
+If PiKVM is configured to keep the video stream always on, it always looks like someone is connected,
+so updates won't be installed automatically.
+
+## Security
+
+- The page and its API are available only to users who are logged in to PiKVM.
+- Installing updates and turning on automatic installation also need the password. KVMD checks it, the add-on doesn't store it.
+- The web service runs as a separate user without any privileges or network access. It can only ask systemd to start
+  a few fixed jobs, and can't pass commands to them.
+- Pushover keys are readable only by root, and are never sent to the browser or written to logs.
+  Notifications contain only the number of updates, KVMD's version, and the result or the reason for waiting.
+
+## Files
+
+| Path | What it is |
+|---|---|
+| `src/jobs.py` | Root jobs: check, install, schedule, notifications |
+| `src/server.py` | Unprivileged web API |
+| `web/`, `extras/` | The page, and how it's added to PiKVM |
+| `systemd/`, `packaging/` | Services, user and directories |
+| `tests/` | Tests in a container that imitates PiKVM OS. Run `make package test` |
+
+## License
+
+GPL-3.0-or-later, the same as PiKVM.

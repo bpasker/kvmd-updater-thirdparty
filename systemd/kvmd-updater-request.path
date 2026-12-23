@@ -1,0 +1,8 @@
+[Unit]
+Description=PiKVM - Web updates (watch for requests from the web)
+
+[Path]
+DirectoryNotEmpty=/run/kvmd-updater/request
+
+[Install]
+WantedBy=multi-user.target

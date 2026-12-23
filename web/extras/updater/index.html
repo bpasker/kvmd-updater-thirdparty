@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>PiKVM Updates</title>
+    <link rel="icon" type="image/png" sizes="32x32" href="../../share/favicon-32x32.png">
+    <link rel="stylesheet" href="../../share/css/vars.css">
+    <link rel="stylesheet" href="../../share/css/main.css">
+    <link rel="stylesheet" href="../../share/css/start.css">
+    <link rel="stylesheet" href="./updater.css">
+    <link rel="stylesheet" href="../../share/css/user.css">
+    <script type="module" src="./updater.js"></script>
+  </head>
+  <body>
+    <div class="start-box">
+      <div class="start" role="main">
+        <a class="back" href="../../">&larr;&nbsp; [ PiKVM Index ]</a>
+        <hr>
+
+        <h1 id="title" aria-live="polite">Loading ...</h1>
+        <p id="subtitle" class="dim"></p>
+
+        <div id="notices"></div>
+
+        <section id="progress" hidden>
+          <progress id="progress-bar"></progress>
+          <p id="progress-text" class="dim"></p>
+          <pre id="progress-log" tabindex="0" aria-label="Update log"></pre>
+        </section>
+
+        <section id="updates" hidden>
+          <table id="pikvm-packages"></table>
+          <details id="system" hidden>
+            <summary id="system-title"></summary>
+            <table id="system-packages"></table>
+          </details>
+        </section>
+
+        <div id="buttons" class="row" hidden>
+          <button id="install-button" class="key primary" hidden>Install and restart ...</button>
+          <button id="check-button" class="key">Check now</button>
+          <a id="notes" href="https://docs.pikvm.org/blog/category/releases/" target="_blank" rel="noopener noreferrer">Release notes</a>
+        </div>
+
+        <details id="last" hidden>
+          <summary id="last-title"></summary>
+          <pre id="last-log" tabindex="0" aria-label="Log of the last update"></pre>
+        </details>
+
+        <form id="settings" hidden>
+          <hr>
+          <fieldset>
+            <legend>Automatic updates</legend>
+            <label><input type="radio" name="mode" value="off"> Off</label>
+            <label><input type="radio" name="mode" value="notify"> Check every day and show the number of updates on the main page</label>
+            <label><input type="radio" name="mode" value="install"> Install and restart when no one is connected, after
+              <select id="hour" class="key" aria-label="Hour"></select>
+            </label>
+            <p class="dim">PiKVM's clock: <span id="clock"></span><span id="hour-here"></span></p>
+            <p id="auto-warning" class="notice warn" hidden>PiKVM can't roll back a bad update. If one goes wrong,
+              you'll need physical access to reflash it.</p>
+          </fieldset>
+          <div class="row">
+            <button id="save-button" class="key" type="submit" disabled>Save</button>
+            <span id="save-status" class="dim" role="status"></span>
+          </div>
+        </form>
+
+        <form id="pushover" hidden>
+          <hr>
+          <fieldset>
+            <legend>Pushover notifications</legend>
+            <p id="pushover-about" class="dim"></p>
+            <div id="pushover-keys">
+              <label>User key <input id="pushover-user" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="64" required></label>
+              <label>API token <input id="pushover-token" type="password" autocomplete="new-password" maxlength="64" required></label>
+              <p class="dim">The user key is on your <a href="https://pushover.net/" target="_blank" rel="noopener noreferrer">Pushover dashboard</a>.
+                To get a token, <a href="https://pushover.net/apps/build" target="_blank" rel="noopener noreferrer">create an application</a> there.
+                Both are stored on this PiKVM and are never shown again.</p>
+            </div>
+          </fieldset>
+          <div class="row">
+            <button id="pushover-save" class="key" type="submit">Save and send a test</button>
+            <button id="pushover-test" class="key" type="button">Send a test</button>
+            <button id="pushover-remove" class="key" type="button">Turn off</button>
+            <span id="pushover-status" class="dim" role="status"></span>
+          </div>
+        </form>
+
+        <hr>
+        <p class="dim footer">Third-party add-on <span id="version"></span>, not an official part of PiKVM</p>
+      </div>
+    </div>
+
+    <dialog id="confirm">
+      <form id="confirm-form" method="dialog">
+        <h2 id="confirm-title"></h2>
+        <div id="confirm-text"></div>
+        <div id="confirm-login">
+          <label>Username <input id="user" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" value="admin"></label>
+          <label>Password <input id="passwd" type="password" autocomplete="current-password"></label>
+          <p class="dim">If you use a 2FA code, add it right after the password.</p>
+        </div>
+        <p id="confirm-error" class="notice error" role="alert" hidden></p>
+        <div class="row">
+          <button id="confirm-ok" class="key primary" type="submit"></button>
+          <button id="confirm-cancel" class="key" type="button">Cancel</button>
+        </div>
+      </form>
+    </dialog>
+  </body>
+</html>

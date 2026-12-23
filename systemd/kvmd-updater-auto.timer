@@ -1,0 +1,12 @@
+[Unit]
+Description=PiKVM - Web updates (schedule)
+
+# The job itself decides if it's time to do something: a check once a day,
+# and an installation only if it's enabled
+[Timer]
+OnBootSec=5min
+OnCalendar=hourly
+RandomizedDelaySec=20min
+
+[Install]
+WantedBy=timers.target

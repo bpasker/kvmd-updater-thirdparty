@@ -1,0 +1,12 @@
+[Unit]
+Description=PiKVM - Web updates (install and reboot)
+
+# Several quick requests are fine
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /usr/lib/kvmd-updater/jobs.py install
+
+# Never interrupt pacman
+TimeoutStartSec=infinity
