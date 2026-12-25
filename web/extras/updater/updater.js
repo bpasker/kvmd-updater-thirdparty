@@ -260,8 +260,15 @@ function renderNotices(busy) {
 		if (check.ok && check.free_space < check.download_size * 2) {
 			add("warn", `Only ${formatSize(check.free_space)} is free on PiKVM, the update may fail.`);
 		}
-		if (g_state.auto.reason) {
-			add("warn", `Automatic installation: ${g_state.auto.reason}.`);
+		let auto = g_state.auto;
+		if (auto.skipped) {
+			if (!check.ok || check.packages.length > 0) {
+				add("warn", `The last automatic installation was skipped (${formatTime(auto.ts)}): ${auto.reason}.`);
+			}
+		} else if (auto.waiting) {
+			add("warn", `Automatic installation is waiting: ${auto.reason}.`);
+		} else if (auto.reason) {
+			add("warn", `Automatic installation: ${auto.reason}.`);
 		}
 		if (g_state.settings.saved === false) {
 			add("warn", "The settings couldn't be saved permanently and will be lost after a restart.");

@@ -11,11 +11,13 @@ while the install job is still running, and a late import would fail then.
 Only the standard library is used, so the package doesn't depend on a Python version.
 """
 
+import base64
 import datetime
 import encodings.idna  # noqa: F401  # pylint: disable=unused-import
 import fcntl
 import grp
 import http.client
+import io
 import json
 import os
 import re
@@ -29,6 +31,8 @@ import tempfile
 import time
 import traceback  # noqa: F401  # pylint: disable=unused-import
 import urllib.parse
+
+from collections.abc import Iterator
 
 
 # =====
@@ -74,6 +78,7 @@ RETRY_FAILED_CHECK = 3600
 FRESH_CHECK = 600
 AUTO_WINDOW_HOURS = 3
 LOG_LIMIT = 2 * 1024 * 1024
+WS_LIMIT = 4 * 1024 * 1024
 REBOOT_DELAY = 8
 REPORT_WITHIN = 24 * 3600  # Don't report old updates if Pushover is turned on later
 REMIND_EVERY = 7 * 24 * 3600
@@ -663,11 +668,57 @@ def ask_kvmd(path: str) -> dict:
         conn.close()
 
 
+def read_ws_messages(file: io.BufferedReader) -> Iterator[bytes]:
+    # Only what is needed to listen to KVMD: it sends each event as a single text frame
+    while True:
+        (first, length) = file.read(2)
+        if length >= 126:  # The length is in the next 2 or 8 bytes. A masked frame can't come from a server
+            length = int.from_bytes(file.read({126: 2, 127: 8}[length]), "big")
+        if length > WS_LIMIT:
+            raise RuntimeError("Too long message from KVMD")
+        data = file.read(length)
+        if first == 0x81:
+            yield data
+        elif first == 0x88:
+            raise RuntimeError("KVMD has closed the connection")
+
+
+def count_viewers() -> int:
+    """
+    Returns how many clients have opened the KVM page or VNC. A running streamer doesn't mean that
+    someone is watching: V4 Plus and some other configurations keep it always on. So this is
+    the same number that PiKVM shows on its OLED display. stream=0 means "don't count me".
+    """
+
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+        sock.settimeout(10)
+        sock.connect(KVMD_SOCK)
+        key = base64.b64encode(os.urandom(16)).decode()
+        sock.sendall((
+            "GET /ws?stream=0 HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+            f"Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n"
+        ).encode())
+        with sock.makefile("rb") as file:
+            status = file.readline(1024).split()
+            if status[1:2] != [b"101"]:
+                raise RuntimeError(f"KVMD returned {status} for /ws")
+            while file.readline(8192).strip():
+                pass  # Skip the headers
+            deadline = time.monotonic() + 10
+            for data in read_ws_messages(file):
+                event = json.loads(data)
+                if event["event_type"] == "clients":
+                    sock.sendall(b"\x88\x80\0\0\0\0")  # Close the connection politely
+                    return int(event["event"]["count"])
+                if time.monotonic() > deadline:
+                    break
+    raise RuntimeError("KVMD didn't send the number of clients")
+
+
 def get_busy_reason() -> str:
     try:
-        # The streamer works only while someone is watching
-        if ask_kvmd("/streamer")["streamer"] is not None:
-            return "someone is connected"
+        if count_viewers() > 0:
+            return "someone has the KVM page or VNC open"
         if (ask_kvmd("/msd").get("drive") or {}).get("connected"):
             return "the virtual drive is connected to the server"
     except Exception as ex:  # pylint: disable=broad-except
@@ -737,10 +788,13 @@ def auto() -> None:
 
     if reason is None:
         last_auto = read_json(AUTO)
-        remove(AUTO)
+        result = read_json(CHECK)
         if last_auto.get("waiting") and not is_in_window(settings["hour"], time.localtime(now).tm_hour):
-            # The time is over, and the last attempt was unsuccessful too
-            notify_blocked(read_json(CHECK), last_auto["reason"], settings["hour"])
+            # The time is over, and the last attempt was unsuccessful too. Let the page show why.
+            write_json(AUTO, {"ts": last_auto["ts"], "reason": last_auto["reason"], "skipped": True})
+            notify_blocked(result, last_auto["reason"], settings["hour"])
+        elif not last_auto.get("skipped") or (result.get("ok") and not result["packages"]):
+            remove(AUTO)
     elif reason:
         log(f"Automatic installation: {reason}")
         write_json(AUTO, {"ts": now, "reason": reason, "waiting": waiting})

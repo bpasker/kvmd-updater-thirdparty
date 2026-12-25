@@ -24,9 +24,9 @@ This is a third-party add-on. It isn't made or supported by the PiKVM team.
 **There is no rollback.** PiKVM can't return to the previous version if an update goes wrong. This is the same with
 `pikvm-update` in the terminal. Only install updates when you can physically reach PiKVM to reflash it.
 
-**What has been tested.** On a PiKVM V4 Plus: installing 68 real updates (KVMD 4.242 to 4.246, with a new kernel),
-the restart after them, and Pushover. Failed updates, power loss, and automatic installation have been tested only
-in a container that imitates PiKVM OS. Other PiKVM models haven't been tested.
+**What has been tested.** On one PiKVM V4 Plus: installing 68 real updates with the button (KVMD 4.242 to 4.246),
+then 35 more automatically on a schedule (KVMD 4.246 to 4.247). Both included a new kernel, and PiKVM came back after the restart.
+Failed updates and power loss have been tested only in a container that imitates PiKVM OS. Other PiKVM models haven't been tested.
 
 ## Install
 
@@ -43,9 +43,9 @@ in a container that imitates PiKVM OS. Other PiKVM models haven't been tested.
 
    ```bash
    cd /tmp
-   curl -fLO https://github.com/bpasker/kvmd-updater-thirdparty/releases/download/v0.2.1/kvmd-updater-thirdparty-0.2.1-1-any.pkg.tar.xz
+   curl -fLO https://github.com/bpasker/kvmd-updater-thirdparty/releases/download/v0.2.2/kvmd-updater-thirdparty-0.2.2-1-any.pkg.tar.xz
    rw
-   pacman -U kvmd-updater-thirdparty-0.2.1-1-any.pkg.tar.xz
+   pacman -U kvmd-updater-thirdparty-0.2.2-1-any.pkg.tar.xz
    ro
    ```
 
@@ -94,15 +94,12 @@ the first updates, and then about new versions of PiKVM's own packages, because 
 
 It's experimental and off by default. If you turn it on, PiKVM installs updates within three hours after the selected time, but only if:
 
-- no one is watching the stream, and the virtual drive isn't connected to the server;
+- no one has the KVM page or VNC open, and the virtual drive isn't connected to the server;
 - the check has found no conflicts between packages, and there is enough free space;
 - the previous update didn't fail. After a failure it's paused until you save the settings again.
 
 If updates are still waiting when the three hours are over, PiKVM tries again the next night, even if the schedule is weekly or monthly.
-You get a Pushover notification with the reason. It isn't repeated every day: only when there's a new version of PiKVM's own packages, or after a week.
-
-If PiKVM is configured to keep the video stream always on, it always looks like someone is connected,
-so updates won't be installed automatically.
+The page shows the reason. You also get a Pushover notification with it, but not every day: only when there's a new version of PiKVM's own packages, or after a week.
 
 ## Security
 

@@ -138,9 +138,11 @@ x 'systemctl start kvmd-updater-auto' >/dev/null; ok "waits for the right hour" 
 post settings "{\"mode\": \"install\", \"hour\": $hour, $login}" >/dev/null; until_field "d['settings']['hour']" "$hour"; sleep 2
 x 'systemctl start kvmd-updater-auto' >/dev/null; ok "a time before saving the settings doesn't count" "^{} {}$" "$(field 'd["auto"], d["install"]' | tr -d "(),")"
 old_settings
-x 'echo "{}" > /tmp/kvmd-streamer.json; systemctl start kvmd-updater-auto' >/dev/null; ok "waits while someone is connected" "someone is connected.* {}" "$(field 'd["auto"], d["install"]')"
-x 'rm /tmp/kvmd-streamer.json; echo true > /tmp/kvmd-msd.json; systemctl start kvmd-updater-auto' >/dev/null; ok "waits while the virtual drive is connected" "virtual drive" "$(field 'd["auto"]["reason"]')"
-x 'rm /tmp/kvmd-msd.json; systemctl stop kvmd; systemctl start kvmd-updater-auto; cat /run/kvmd-updater/auto.json; systemctl start kvmd' > "$ctx/out"; wait_api; ok "waits if KVMD doesn't answer" "can't find out" "$(cat "$ctx/out")"
+x 'echo 1 > /tmp/kvmd-viewers.json; systemctl start kvmd-updater-auto' >/dev/null; ok "waits while someone is connected" "someone has the KVM page or VNC open.* {}" "$(field 'd["auto"], d["install"]')"
+x 'rm /tmp/kvmd-viewers.json; echo true > /tmp/kvmd-msd.json; systemctl start kvmd-updater-auto' >/dev/null; ok "waits while the virtual drive is connected" "virtual drive" "$(field 'd["auto"]["reason"]')"
+x 'rm /tmp/kvmd-msd.json; echo "\"x\"" > /tmp/kvmd-viewers.json; systemctl start kvmd-updater-auto; rm /tmp/kvmd-viewers.json' >/dev/null; ok "waits if the number of viewers is unknown" "can't find out" "$(field 'd["auto"]["reason"]')"
+x 'systemctl stop kvmd; systemctl start kvmd-updater-auto; cat /run/kvmd-updater/auto.json; systemctl start kvmd' > "$ctx/out"; wait_api; ok "waits if KVMD doesn't answer" "can't find out" "$(cat "$ctx/out")"
+ok "the stream is always on in these tests, like on V4 Plus" "^{\"ok\": true, \"result\": {\"streamer\": {}}}$" "$(x 'curl -s --unix-socket /run/kvmd/kvmd.sock localhost/streamer')"
 x 'systemctl start kvmd-updater-auto' >/dev/null; until_field 'd["install"].get("status")' rebooting
 wait_reboot; ok "installed automatically" "^installed True$" "$(field 'd["install"]["status"], d["install"]["automatic"]' | tr -d "(),'")"
 
@@ -164,16 +166,18 @@ ok "an installation resets what was reported" "'blocked': None" "$(x "python3 -c
 # The night: automatic installation is allowed now, but someone is connected. The morning: 5 hours later.
 night() { x "sed -i 's/\"hour\": [0-9]*/\"hour\": $(x 'date +%-H')/' /run/kvmd-updater/settings.json; systemctl start kvmd-updater-auto" >/dev/null; }
 morning() { x "sed -i 's/\"hour\": [0-9]*/\"hour\": $((($(x 'date +%-H') + 19) % 24))/' /run/kvmd-updater/settings.json; systemctl start kvmd-updater-auto" >/dev/null; }
-fresh; pushover $a30 >/dev/null; repo good; x 'echo "{}" > /tmp/kvmd-streamer.json; rm /tmp/pushover.txt' >/dev/null
+fresh; pushover $a30 >/dev/null; repo good; x 'echo 1 > /tmp/kvmd-viewers.json; rm /tmp/pushover.txt' >/dev/null
 post settings "{\"mode\": \"install\", \"hour\": 3, $login}" >/dev/null; until_field 'd["settings"].get("saved")' True; old_settings
 night; night; ok "nothing is sent while it can still be installed" "^$" "$(sent)"
-morning; ok "waiting updates are reported in the morning" "^PiKVM updates are waiting \| 20 updates were not installed automatically: someone is connected. PiKVM will try again after [0-9]{2}:00. KVMD 4.242-1 -> 4.246-1.$" "$(sent)"
+morning; ok "waiting updates are reported in the morning" "^PiKVM updates are waiting \| 20 updates were not installed automatically: someone has the KVM page or VNC open. PiKVM will try again after [0-9]{2}:00. KVMD 4.242-1 -> 4.246-1.$" "$(sent)"
+ok "and the page still shows why" "'reason': 'someone has the KVM page or VNC open', 'skipped': True" "$(field 'd["auto"]')"
+x 'systemctl start kvmd-updater-auto' >/dev/null; ok "also an hour later" "'skipped': True" "$(field 'd["auto"]')"
 morning; night; morning; ok "but not every day" "^1$" "$(sent | grep -c .)"
 x "sed -i -E 's/(\"blocked\": \{\"ts\": )[0-9.]+/\11/' /run/kvmd-updater/notified.json" >/dev/null; night; morning
 ok "and again after a week" "^2$" "$(sent | grep -c .)"
 repo broken; x 'rm /tmp/pushover.txt /run/kvmd-updater/check.json' >/dev/null; night; morning
 ok "failed checks are reported too" "^PiKVM can't check for updates \| Automatic installation was skipped." "$(sent)"
-repo good; x 'rm /tmp/pushover.txt /tmp/kvmd-streamer.json /run/kvmd-updater/check.json' >/dev/null; night; until_field 'd["install"].get("status")' rebooting; wait_reboot
+repo good; x 'rm /tmp/pushover.txt /tmp/kvmd-viewers.json /run/kvmd-updater/check.json' >/dev/null; night; until_field 'd["install"].get("status")' rebooting; wait_reboot
 for _ in $(seq 60); do sent | grep -q updated && break; sleep 0.5; done
 ok "waiting updates are installed the next night" "^PiKVM is updated [^#]*$" "$(sent | tr '\n' '#' | sed 's/#$//')"
 
